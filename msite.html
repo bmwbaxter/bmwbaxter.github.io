@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Baldwin Elevator Daily Check In/Out</title>
+
+<style>
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #0b0f14;
+    color: white;
+}
+
+/* STICKY HEADER (MOBILE FRIENDLY) */
+header {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    padding: 14px 16px;
+    background: #111827;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border-bottom: 2px solid #1f2937;
+}
+
+h1 {
+    margin: 0;
+    font-size: 16px;
+}
+
+/* COUNTERS WRAP ON MOBILE */
+.stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.stat {
+    flex: 1;
+    min-width: 90px;
+    padding: 10px;
+    border-radius: 10px;
+    background: #1f2937;
+    font-size: 13px;
+    font-weight: bold;
+    text-align: center;
+}
+
+.safeStat { color: #34d399; }
+.workStat { color: #fb923c; }
+
+/* GRID STACKS BETTER ON MOBILE */
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px;
+    padding: 10px;
+}
+
+/* CARD MORE COMPACT + TOUCH FRIENDLY */
+.card {
+    background: #111827;
+    border-radius: 12px;
+    padding: 10px;
+    border: 1px solid #1f2937;
+}
+
+/* BIGGER INPUT FOR MOBILE */
+.name {
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid #374151;
+    color: white;
+    font-size: 14px;
+    margin-bottom: 10px;
+}
+
+/* TOGGLE SCALE UP FOR TOUCH */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 70px;
+  height: 36px;
+  margin-top: 10px;
+}
+
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.sliderToggle {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #064e3b;
+  transition: .3s;
+  border-radius: 36px;
+}
+
+.sliderToggle:before {
+  position: absolute;
+  content: "";
+  height: 28px;
+  width: 28px;
+  left: 4px;
+  bottom: 4px;
+  background-color: white;
+  transition: .3s;
+  border-radius: 50%;
+}
+
+input:checked + .sliderToggle {
+  background-color: #7c2d12;
+}
+
+input:checked + .sliderToggle:before {
+  transform: translateX(34px);
+}
+
+/* STATUS BIGGER FOR MOBILE READABILITY */
+.status {
+    margin-top: 10px;
+    text-align: center;
+    font-weight: bold;
+    padding: 10px;
+    border-radius: 8px;
+    font-size: 13px;
+}
+
+.safe {
+    background: #064e3b;
+    color: #34d399;
+}
+
+.working {
+    background: #7c2d12;
+    color: #fb923c;
+}
+
+.time {
+    font-size: 11px;
+    color: #9ca3af;
+    text-align: center;
+    margin-top: 8px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>🔧 Baldwin Elevator Daily Check In/Out</h1>
+
+    <div class="stats">
+        <div class="stat safeStat" id="safeCount">Safe: 0</div>
+        <div class="stat workStat" id="workCount">Working: 0</div>
+        <div class="stat" id="totalCount">Total: 10</div>
+    </div>
+</header>
+
+<div class="grid" id="grid"></div>
+
+<script type="module">
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+import { getDatabase, ref, set, onValue }
+from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCJ5D45Bk5u_ugSFWgp2fRuy1u7y7icXI4",
+  authDomain: "safety-board-73d97.firebaseapp.com",
+  databaseURL: "https://safety-board-73d97-default-rtdb.firebaseio.com",
+  projectId: "safety-board-73d97",
+  storageBucket: "safety-board-73d97.firebasestorage.app",
+  messagingSenderId: "1030331683216",
+  appId: "1:1030331683216:web:29e0c9a983dfed158d6315"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+const grid = document.getElementById("grid");
+
+let employeeStates = {};
+
+// ---------------- EMPLOYEES ----------------
+for (let i = 1; i <= 10; i++) {
+
+    const card = document.createElement("div");
+    card.className = "card";
+
+    card.innerHTML = `
+        <input class="name" id="name${i}" placeholder="Employee ${i}">
+
+        <label class="switch">
+            <input type="checkbox" id="toggle${i}">
+            <span class="sliderToggle"></span>
+        </label>
+
+        <div class="status safe" id="status${i}">SAFE</div>
+
+        <div class="time" id="time${i}">Last update: -</div>
+    `;
+
+    grid.appendChild(card);
+
+    const name = document.getElementById(`name${i}`);
+    const toggle = document.getElementById(`toggle${i}`);
+    const status = document.getElementById(`status${i}`);
+    const time = document.getElementById(`time${i}`);
+
+    const empRef = ref(db, `employees/emp${i}`);
+
+    onValue(empRef, (snap) => {
+        const d = snap.val();
+        if (!d) return;
+
+        name.value = d.name || "";
+        toggle.checked = d.status == 1;
+
+        updateUI(d.status);
+
+        time.textContent = `Last update: ${d.time || "-"}`;
+
+        employeeStates[i] = d.status || 0;
+        updateCounts();
+    });
+
+    function updateUI(val) {
+        if (val == 0) {
+            status.textContent = "SAFE";
+            status.className = "status safe";
+        } else {
+            status.textContent = "WORKING";
+            status.className = "status working";
+        }
+    }
+
+    function save(val) {
+        set(empRef, {
+            name: name.value,
+            status: val,
+            time: new Date().toLocaleTimeString()
+        });
+    }
+
+    toggle.addEventListener("change", () => {
+        const val = toggle.checked ? 1 : 0;
+        updateUI(val);
+        save(val);
+    });
+
+    name.addEventListener("change", () => {
+        save(toggle.checked ? 1 : 0);
+    });
+}
+
+// ---------------- LIVE COUNTS ----------------
+function updateCounts() {
+    let safe = 0;
+    let working = 0;
+
+    Object.values(employeeStates).forEach(v => {
+        if (v == 0) safe++;
+        else working++;
+    });
+
+    document.getElementById("safeCount").textContent = `Safe: ${safe}`;
+    document.getElementById("workCount").textContent = `Working: ${working}`;
+    document.getElementById("totalCount").textContent = `Total: ${safe + working}`;
+}
+
+</script>
+
+</body>
+</html>
